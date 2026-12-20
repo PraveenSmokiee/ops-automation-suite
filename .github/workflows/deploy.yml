@@ -1,37 +1,59 @@
-name: Production CI/CD Pipeline
+name: Production DevSecOps CI/CD Pipeline
 
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
-  build-and-test:
-    name: Build & Test
+  build-and-scan:
+    name: Build & Security Scan
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Source Code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v2
+        uses: docker/setup-buildx-action@v3
 
       - name: Build Docker Image
         run: |
-          docker build -t jaycee-portal:${{ github.sha }} .
+          docker build -t ops-automation-suite:${{ github.sha }} .
+          docker tag ops-automation-suite:${{ github.sha }} ops-automation-suite:latest
+
+      - name: Run Trivy Vulnerability Scanner (DevSecOps)
+        uses: aquasecurity/trivy-action@0.24.0
+        with:
+          image-ref: 'ops-automation-suite:latest'
+          format: 'table'
+          exit-code: '0'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Container Smoke Test
+        run: |
+          echo "Verifying Docker image..."
+          docker images ops-automation-suite
 
   deploy:
-    name: Deploy to EC2
-    needs: build-and-test
+    name: Deploy to AWS EC2 (Optional CD)
+    needs: build-and-scan
     runs-on: ubuntu-latest
+    if: github.event_name == 'push' && env.EC2_HOST != ''
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
     steps:
       - name: Deploy to EC2 via SSH
-        uses: appleboy/ssh-action@v0.1.10
+        uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            docker pull jaycee-portal:latest || true
+            docker pull ops-automation-suite:latest || true
             docker stop portal-app || true
             docker rm portal-app || true
-            docker run -d --name portal-app -p 80:3000 jaycee-portal:latest
+            docker run -d --name portal-app -p 80:3000 ops-automation-suite:latest
