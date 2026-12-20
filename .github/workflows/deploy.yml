@@ -42,9 +42,7 @@ jobs:
     name: Deploy to AWS EC2 (Optional CD)
     needs: build-and-scan
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && env.EC2_HOST != ''
-    env:
-      EC2_HOST: ${{ secrets.EC2_HOST }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
       - name: Deploy to EC2 via SSH
         uses: appleboy/ssh-action@v1.0.3
